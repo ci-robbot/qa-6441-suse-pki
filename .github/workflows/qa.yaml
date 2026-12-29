@@ -3,7 +3,7 @@ on: {workflow_dispatch: {}}
 permissions: {contents: read}
 jobs:
   e2e:
-    strategy: {fail-fast: false, matrix: {arm: [base, pr], from: ["v3.7.2"]}}
+    strategy: {fail-fast: false, matrix: {arm: [base, pr], from: ["v3.7.2", "v4.3.0"]}}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: {GH_TOKEN: "${{ github.token }}", ARM: "${{ matrix.arm }}", FROM: "${{ matrix.from }}"}
@@ -27,7 +27,7 @@ jobs:
             if [ $FROM = v3.7.2 ]; then docker pull -q quay.io/kairos/opensuse:leap-15.6-core-amd64-generic-v3.7.2 && docker tag quay.io/kairos/opensuse:leap-15.6-core-amd64-generic-v3.7.2 qa:old
             else gh release download v4.3.0 -R kairos-io/kairos -p 'kairos-init-v4.3.0-linux-amd64.tar.gz' && tar -xzf kairos-init-v4.3.0-linux-amd64.tar.gz -C old && cp Dockerfile old/ && docker build -t qa:old --build-arg BASE_IMAGE=$BASE --build-arg VERSION=v4.3.0 old > proof/build-old.log 2>&1; fi
             ssh-keygen -q -t ed25519 -N '' -C qa -f id; sed "s|@KEY@|$(cat id.pub)|" cc.tmpl > cc.yaml
-            docker run --rm --privileged -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/w quay.io/kairos/auroraboot:v4.9.3 build-iso --output /w/out --cloud-config /w/cc.yaml docker:qa:old > proof/iso.log 2>&1; }
+            docker run --rm --privileged -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/w quay.io/kairos/auroraboot:v0.27.1 build-iso --output /w/out --cloud-config /w/cc.yaml docker:qa:old > proof/iso.log 2>&1; }
           newimg & a=$!; oldimg & b=$!
           wait $a || { tail -60 proof/build-new.log; exit 1; }
           wait $b || { tail -40 proof/build-old.log proof/iso.log; exit 1; }
