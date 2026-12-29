@@ -1,0 +1,15 @@
+#cloud-config
+install:
+  auto: true
+  device: /dev/vda
+  poweroff: true
+  reboot: false
+stages:
+  initramfs:
+    - name: qa user
+      users:
+        kairos:
+          passwd: kairos
+          groups: [admin]
+          ssh_authorized_keys:
+            - "@KEY@"

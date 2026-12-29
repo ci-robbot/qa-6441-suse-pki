@@ -1,0 +1,41 @@
+name: qa
+on: {workflow_dispatch: {}}
+permissions: {contents: read}
+jobs:
+  e2e:
+    strategy: {fail-fast: false, matrix: {arm: [base, pr], from: ["v3.7.2", "v4.3.0"]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: {GH_TOKEN: "${{ github.token }}", ARM: "${{ matrix.arm }}", FROM: "${{ matrix.from }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf >/dev/null
+          sudo chmod 666 /dev/kvm
+          docker run -d --name reg -p 5000:5000 registry:2
+      - name: images and iso
+        run: |
+          set -e
+          mkdir -p new old proof out
+          [ $FROM = v3.7.2 ] && BASE=opensuse/leap:15.6 || BASE=opensuse/leap:16.0
+          gh release download bin -R "$GITHUB_REPOSITORY" -p "kairos-init-$ARM.tar.gz"
+          tar -xzf kairos-init-$ARM.tar.gz -C new; cp Dockerfile new/; sha256sum new/kairos-init
+          newimg(){ docker build -t localhost:5000/qa:new --build-arg BASE_IMAGE=$BASE --build-arg VERSION=v9.9.9 new > proof/build-new.log 2>&1 && docker push -q localhost:5000/qa:new; }
+          oldimg(){
+            if [ $FROM = v3.7.2 ]; then docker pull -q quay.io/kairos/opensuse:leap-15.6-core-amd64-generic-v3.7.2 && docker tag quay.io/kairos/opensuse:leap-15.6-core-amd64-generic-v3.7.2 qa:old
+            else gh release download v4.3.0 -R kairos-io/kairos -p 'kairos-init-v4.3.0-linux-amd64.tar.gz' && tar -xzf kairos-init-v4.3.0-linux-amd64.tar.gz -C old && cp Dockerfile old/ && docker build -t qa:old --build-arg BASE_IMAGE=$BASE --build-arg VERSION=v4.3.0 old > proof/build-old.log 2>&1; fi
+            ssh-keygen -q -t ed25519 -N '' -C qa -f id; sed "s|@KEY@|$(cat id.pub)|" cc.tmpl > cc.yaml
+            docker run --rm --privileged -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/w quay.io/kairos/auroraboot:v4.9.3 build-iso --output /w/out --cloud-config /w/cc.yaml docker:qa:old > proof/iso.log 2>&1; }
+          newimg & a=$!; oldimg & b=$!
+          wait $a || { tail -60 proof/build-new.log; exit 1; }
+          wait $b || { tail -40 proof/build-old.log proof/iso.log; exit 1; }
+          sudo chown -R $USER out; ls -la out
+          docker run --rm --entrypoint sh qa:old -c 'cat /etc/kairos-release | grep -E "VERSION"; cat /system/oem/01_extra_binds.yaml' | tee proof/0-old-image.txt
+          docker run --rm --entrypoint sh localhost:5000/qa:new -c 'cat /etc/kairos-release | grep -E "VERSION"; ls /system/oem | grep -E "^0"' | tee proof/0-new-image.txt
+      - name: install, add CAs, upgrade, reboot
+        run: bash e2e.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "proof-${{ matrix.from }}-${{ matrix.arm }}", path: proof}
