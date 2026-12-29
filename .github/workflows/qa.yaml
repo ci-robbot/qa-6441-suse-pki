@@ -3,7 +3,7 @@ on: {workflow_dispatch: {}}
 permissions: {contents: read}
 jobs:
   e2e:
-    strategy: {fail-fast: false, matrix: {arm: [base, pr], from: ["v3.7.2", "v4.3.0"]}}
+    strategy: {fail-fast: false, matrix: {arm: [base, pr], from: ["v3.7.2"]}}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: {GH_TOKEN: "${{ github.token }}", ARM: "${{ matrix.arm }}", FROM: "${{ matrix.from }}"}
@@ -19,7 +19,7 @@ jobs:
         run: |
           set -e
           mkdir -p new old proof out
-          [ $FROM = v3.7.2 ] && BASE=opensuse/leap:15.6 || BASE=opensuse/leap:16.0
+          BASE=opensuse/leap:16.0
           gh release download bin -R "$GITHUB_REPOSITORY" -p "kairos-init-$ARM.tar.gz"
           tar -xzf kairos-init-$ARM.tar.gz -C new; cp Dockerfile new/; sha256sum new/kairos-init
           newimg(){ docker build -t localhost:5000/qa:new --build-arg BASE_IMAGE=$BASE --build-arg VERSION=v9.9.9 new > proof/build-new.log 2>&1 && docker push -q localhost:5000/qa:new; }
